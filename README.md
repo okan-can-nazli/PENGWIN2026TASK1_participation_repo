@@ -202,6 +202,13 @@ python inference/frac_to_instance.py -i DIR -o DIR [-k N] [-c N] [--device cuda|
 
 ---
 
+## Results
+
+Ranked **11th** on the [Task 1 PENGWIN-Auto Final Test Leaderboard](https://pengwin2026.grand-challenge.org/evaluation/task-1-pengwin-auto-final-test/leaderboard/)
+(mean position 10.1).
+
+---
+
 ## Citation
 
 If you use this baseline, please cite the PENGWIN 2026 challenge and the Zenodo
@@ -209,4 +216,4 @@ training set linked above, in addition to nnU-Net:
 
 > Isensee, F., Jaeger, P.F., Kohl, S.A.A. *et al.* nnU-Net: a self-configuring
 > method for deep learning-based biomedical image segmentation.
-> *Nat Methods* **18**, 203–211 (2021).
+> *Nat Methods* **18**, 203–211 (2021).# PENGWIN2026TASK1_participation_repo

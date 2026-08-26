@@ -16,6 +16,8 @@ def save_nifti(arr, ref_img, out_path):
 
 def assign_to_nearest(seed_mask, query_mask, label_map):
     """Assign every voxel in `query_mask` to the instance ID of its nearest seed voxel via KD-Tree."""
+    # seed mask : csm output for a bone class (0,1,2) 3D -> boolean array (0:bg,1:bone)
+    # query mask : boolen array of class 2 ("contact") voxels  
     coords_seed = np.argwhere(seed_mask > 0)
     coords_query = np.argwhere(query_mask)
     assigned_map = np.zeros_like(seed_mask, dtype=np.int32)
@@ -23,10 +25,12 @@ def assign_to_nearest(seed_mask, query_mask, label_map):
     if len(coords_seed) == 0 or len(coords_query) == 0:
         return assigned_map
 
-    tree = cKDTree(coords_seed)
-    dists, idxs = tree.query(coords_query)
-    nearest_labels = label_map[tuple(coords_seed[idxs].T)]
-    assigned_map[tuple(coords_query.T)] = nearest_labels
+    tree = cKDTree(coords_seed) 
+    dists, idxs = tree.query(coords_query) 
+    # dists : the closest seed point dist for each query point
+    # idxs : idxs of the closest point 
+    nearest_labels = label_map[tuple(coords_seed[idxs].T)]  # [(x1, x2 ,x3), (y1, y2, y3), (z1, z2, z3)]
+    assigned_map[tuple(coords_query.T)] = nearest_labels # assign contact voxels their ids!!
     return assigned_map
 
 def dilate_mask(mask, kernel_size=3, device='cpu'):
@@ -55,21 +59,36 @@ def merged_mask_to_instance(merged_mask_path, kernel_size=5, ccf_threshold=100, 
 
     # 1. Extract connected components from merged==1 as initial cores; drop small noise.
     core_mask_init = (merged == 1)
-    initial_cc_mask, initial_num = label(core_mask_init)
+    initial_cc_mask, initial_num = label(core_mask_init) 
+    # label() groups & give ids to the voxels which is independent
+    # initial_cc_mask : ided format of core_mask_init
+    # core_mask_init = [1,1,1,0,0,1,1,0,1]    True/False (input)
+    # initial_cc_mask = [1,1,1,0,0,2,2,0,3]  # added group numbers
+    # initial_num = 3     # total group num
+    
     sizes = [(initial_cc_mask == i).sum() for i in range(1, initial_num+1)]
+    # For each core candidate (ID=1, ID=2, ... ID=initial_num), count how
+    # many voxels it consists of. sizes[0] -> voxel count of ID 1,
+    # sizes[1] -> voxel count of ID 2, etc. (0-indexed list, but IDs start at 1!)
 
     kept_indices = [i+1 for i, s in enumerate(sizes) if s >= ccf_threshold]
+    # id equivalzation & apply threshold
+    
     mask_keep = np.isin(initial_cc_mask, kept_indices)
+    # mask_keep is boolean array
+     
     initial_cc_mask_filtered = initial_cc_mask * mask_keep
-    merged[(core_mask_init) & (~mask_keep)] = 0
+    merged[(core_mask_init) & (~mask_keep)] = 0 
+    # apply changingss on sample
 
     # Sort kept cores by descending volume and renumber 1..K.
     sizes_kept = [sizes[i-1] for i in kept_indices]
-    order = np.argsort(sizes_kept)[::-1]
+    order = np.argsort(sizes_kept)[::-1] #[start:stop:step]
     remap = np.zeros(initial_num+1, dtype=np.int32)
     for new_idx, idx in enumerate(np.array(kept_indices)[order], start=1):
         remap[idx] = new_idx
     initial_core_label = remap[initial_cc_mask_filtered]
+    # initial_core_label : desc indexed cc_mask
 
     # 2. For each contact (merged==2) component: if dilation touches exactly one core,
     #    that contact ribbon belongs to that core.
@@ -79,19 +98,22 @@ def merged_mask_to_instance(merged_mask_path, kernel_size=5, ccf_threshold=100, 
 
     for i in range(1, num+1):
         region_mask = (cc_mask == i)
-        if region_mask.sum() < 20:
+        if region_mask.sum() < 20: # another threshold
             continue
 
         region_dilated = dilate_mask(region_mask, kernel_size=kernel_size, device=device)
         overlap_labels = initial_core_label[region_dilated & (initial_core_label > 0)]
+        # only show id's in the dilated_region
         unique_labels = np.unique(overlap_labels)
 
         # Touches only one core => this CSM region is part of that core's fragment.
         if len(unique_labels) == 1:
             sel = region_dilated & (initial_core_label == unique_labels[0])
             merged[sel] = 2
-            assign_mask[sel] = True
+            # mark bone voxels in dilated region as 2 
+            assign_mask[sel] = True # mark these voxels as changed
 
+    #! EXACTLY SAME WİTH PREVİOUS
     # 3. Re-filter and renumber the cores that remain unassigned.
     core_mask = (merged == 1) & (~assign_mask)
     cc_mask, num = label(core_mask)
@@ -110,14 +132,18 @@ def merged_mask_to_instance(merged_mask_path, kernel_size=5, ccf_threshold=100, 
     kernel_cc = remap[cc_mask_filtered]
 
     # 4. KD-Tree nearest-neighbour assignment for the remaining CSM (==2) and boundary (==1).
+    
+    # id the changed voxels which selected by dilated_region from class 1 to 2
     assigned_2 = assign_to_nearest(kernel_cc > 0, assign_mask, kernel_cc)
     current_instance = kernel_cc.copy()
     current_instance[assigned_2 > 0] = assigned_2[assigned_2 > 0]
 
+    # id the bones class 1
     merged_1_mask = (merged == 1)
     assigned_1 = assign_to_nearest(current_instance > 0, merged_1_mask, current_instance)
     current_instance[assigned_1 > 0] = assigned_1[assigned_1 > 0]
 
+    # id existed remaning contact voxels
     merged_2_mask = (merged == 2)
     assigned_2_final = assign_to_nearest(current_instance > 0, merged_2_mask, current_instance)
     current_instance[assigned_2_final > 0] = assigned_2_final[assigned_2_final > 0]
