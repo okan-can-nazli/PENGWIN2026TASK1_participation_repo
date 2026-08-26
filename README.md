@@ -216,4 +216,4 @@ training set linked above, in addition to nnU-Net:
 
 > Isensee, F., Jaeger, P.F., Kohl, S.A.A. *et al.* nnU-Net: a self-configuring
 > method for deep learning-based biomedical image segmentation.
-> *Nat Methods* **18**, 203–211 (2021).# PENGWIN2026TASK1_participation_repo
+> *Nat Methods* **18**, 203–211 (2021).
